@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+python-multipart
+sqlalchemy
+langchain
+langchain-google-genai
+pdfplumber
+jinja2
+python-dotenv
+pymupdf
+tenacity

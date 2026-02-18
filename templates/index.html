@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catalog Ingestion MVP</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #333;
+        }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .upload-section {
+            border: 2px dashed #ccc;
+            padding: 20px;
+            text-align: center;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th,
+        td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f2f2f2;
+        }
+
+        button {
+            padding: 10px 20px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background-color: #0056b3;
+        }
+
+        button:disabled {
+            background-color: #ccc;
+        }
+
+        .success {
+            color: green;
+        }
+
+        .error {
+            color: red;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Catalog Ingestion MVP</h1>
+
+    <div class="container">
+        <div class="upload-section">
+            <h2>1. Upload Vendor PDF</h2>
+            <input type="file" id="pdfFile" accept=".pdf">
+            <button onclick="uploadFile()">Extract Products</button>
+            <p id="status"></p>
+        </div>
+
+        <div id="resultsSection" style="display:none;">
+            <h2>2. Review & Save</h2>
+            <p>Review the extracted data below. Click "Save" to add to the database.</p>
+            <table id="productsTable">
+                <thead>
+                    <tr>
+                        <th>Product Name</th>
+                        <th>SKU</th>
+                        <th>Price</th>
+                        <th>Description</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <div class="database-view">
+            <h2>3. Database View</h2>
+            <button onclick="loadDatabase()">Refresh Database View</button>
+            <table id="dbTable">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>SKU</th>
+                        <th>Price</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let extractedProducts = [];
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('pdfFile');
+            const status = document.getElementById('status');
+
+            if (!fileInput.files[0]) {
+                alert("Please select a PDF file first.");
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append("file", fileInput.files[0]);
+
+            status.textContent = "Extracting... Please wait (this make take a few minutes)...";
+            status.className = "";
+
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || "Upload failed");
+                }
+
+                extractedProducts = await response.json();
+                renderTable(extractedProducts);
+                document.getElementById('resultsSection').style.display = 'block';
+                status.textContent = `Success! Extracted ${extractedProducts.length} products.`;
+                status.className = "success";
+            } catch (error) {
+                console.error(error);
+                status.textContent = "Error: " + error.message;
+                status.className = "error";
+            }
+        }
+
+        function renderTable(products) {
+            const tbody = document.querySelector("#productsTable tbody");
+            tbody.innerHTML = "";
+
+            products.forEach((p, index) => {
+                const row = document.createElement("tr");
+                row.innerHTML = `
+                    <td contenteditable="true">${p.name}</td>
+                    <td contenteditable="true">${p.sku}</td>
+                    <td contenteditable="true">${p.price}</td>
+                    <td contenteditable="true">${p.description || ""}</td>
+                    <td><button onclick="saveRow(${index}, this)">Save</button></td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        async function saveRow(index, btn) {
+            const row = btn.parentElement.parentElement;
+            const cells = row.cells;
+
+            const product = {
+                name: cells[0].innerText,
+                sku: cells[1].innerText,
+                price: cells[2].innerText,
+                description: cells[3].innerText
+            };
+
+            btn.textContent = "Saving...";
+            btn.disabled = true;
+
+            try {
+                const response = await fetch('/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(product)
+                });
+
+                if (response.ok) {
+                    btn.textContent = "Saved";
+                    btn.style.backgroundColor = "green";
+                    loadDatabase(); // Refresh DB view
+                } else {
+                    throw new Error("Save failed");
+                }
+            } catch (error) {
+                btn.textContent = "Error";
+                btn.style.backgroundColor = "red";
+                btn.disabled = false;
+                alert(error.message);
+            }
+        }
+
+        async function loadDatabase() {
+            try {
+                const response = await fetch('/products');
+                const products = await response.json();
+
+                const tbody = document.querySelector("#dbTable tbody");
+                tbody.innerHTML = "";
+
+                products.forEach(p => {
+                    const row = document.createElement("tr");
+                    row.innerHTML = `
+                        <td>${p.id}</td>
+                        <td>${p.name}</td>
+                        <td>${p.sku}</td>
+                        <td>${p.price}</td>
+                        <td>${p.description}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            } catch (e) {
+                console.error("Failed to load DB", e);
+            }
+        }
+
+        // Initial load
+        loadDatabase();
+    </script>
+</body>
+
+</html>
